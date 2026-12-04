@@ -20,7 +20,7 @@ wget -O Xzry.sh https://github.com/XzCool/Xzry/releases/latest/download/Xzry.sh 
 2. 入口地址默认使用公网 IPv4。脚本通过 ipify 检测出口 IPv4，回车采用，也可以手动输入实际入口 IPv4。若已绑定域名，选「域名」并填写指向本机公网 IPv4 的域名。指定入口端口，或留空让脚本分配。
 3. 脚本启动转发，并经由该代理请求 `https://example.com/`。检查通过后显示节点链接和终端二维码，两者都含上游账密。云防火墙或安全组需要允许客户端访问该入口端口。
 
-菜单还可以查看状态、删除单条规则、停止或恢复全部转发，以及重新显示链接和二维码。停止全部转发时会保留规则，并关闭这些规则的开机启动。恢复后会重新开启开机启动。
+菜单还可以查看状态、删除单条规则、停止或恢复全部转发，以及按规则编号重新显示链接和二维码。回车可返回菜单。停止全部转发时会保留规则，并关闭这些规则的开机启动。恢复后会重新开启开机启动。
 
 Xzry 转发 TCP，保留上游协议。HTTP 代理可通过 CONNECT 访问 HTTPS 站点。客户端若将 HTTP 链接识别为订阅，可手动选择 HTTP 并填写入口地址、端口及上游账密。
 
@@ -34,4 +34,4 @@ Use Linux with systemd as PID 1 and root access. The installer uses `apt-get`, `
 
 Select **Create a relay**, choose HTTP or SOCKS5, and paste `host:port:user:password`, `user:password:host:port`, or a proxy URI. The default is public IPv4. Press Enter to use the outbound IPv4 detected via ipify, or enter the actual inbound IPv4. Select Domain to use a hostname pointing to the server's public IPv4. Leave the listening port blank to allocate one automatically. After a successful connection check, Xzry prints a node link and a QR code containing the upstream credentials. Allow client traffic to the listening port in your cloud firewall or security group.
 
-The menu shows service status, deletes individual rules, stops or resumes all relays, and redisplays links and QR codes. Stopping preserves the rules and disables their startup at boot. The systemd watchdog restarts crashed or unresponsive relay processes.
+The menu shows service status, deletes individual rules, stops or resumes all relays, and redisplays links and QR codes by rule number. Press Enter to go back. Stopping preserves the rules and disables their startup at boot. The systemd watchdog restarts crashed or unresponsive relay processes.

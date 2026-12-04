@@ -72,12 +72,15 @@ trap 'exit 143' TERM
 cat > "$xzry_tmp/xzry.py" <<'XZRY_PYTHON'
 #!/usr/bin/env python3
 import asyncio
+import base64
 import fcntl
 import getpass
+import hmac
 import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -193,7 +196,7 @@ def write_atomic(path, content, mode=0o600):
             temporary.unlink(missing_ok=True)
 
 
-def service_text(port, host, upstream_port):
+def service_text(port):
     return f"""[Unit]
 Description=Xzry TCP relay on {port}
 After=network-online.target
@@ -203,7 +206,8 @@ Wants=network-online.target
 Type=notify
 TimeoutStartSec=10
 WatchdogSec=30s
-ExecStart=/usr/bin/python3 {PROGRAM} --serve {port} {host} {upstream_port}
+ExecStart=/usr/bin/python3 {PROGRAM} --serve
+LoadCredential=rule.json:{STATE / f"{port}.json"}
 DynamicUser=yes
 NoNewPrivileges=yes
 Restart=on-failure
@@ -214,7 +218,106 @@ WantedBy=multi-user.target
 """
 
 
-async def serve(port, host, upstream_port):
+def add_client_credentials(rule):
+    for field in ("user", "password"):
+        value = secrets.token_urlsafe(24 if field == "password" else 12)
+        while value == rule[field]:
+            value = secrets.token_urlsafe(24 if field == "password" else 12)
+        rule["client_" + field] = value
+
+
+def proxy_auth(rule, prefix=""):
+    credentials = f'{rule[prefix + "user"]}:{rule[prefix + "password"]}'
+    return b"Basic " + base64.b64encode(credentials.encode())
+
+
+async def socks_address(reader, kind):
+    if kind == 3:
+        length = await reader.readexactly(1)
+        return length + await reader.readexactly(length[0] + 2)
+    return await reader.readexactly({1: 6, 4: 18}[kind])
+
+
+async def send(writer, message):
+    writer.write(message)
+    await writer.drain()
+
+
+async def socks_request(reader, writer, rule):
+    version, count = await reader.readexactly(2)
+    methods = await reader.readexactly(count)
+    if version != 5 or 2 not in methods:
+        await send(writer, b"\x05\xff")
+        raise ValueError
+    await send(writer, b"\x05\x02")
+    version, length = await reader.readexactly(2)
+    user = await reader.readexactly(length)
+    password = await reader.readexactly((await reader.readexactly(1))[0])
+    valid_user = hmac.compare_digest(user, rule["client_user"].encode())
+    valid_password = hmac.compare_digest(password, rule["client_password"].encode())
+    if version != 1 or not (valid_user and valid_password):
+        await send(writer, b"\x01\x01")
+        raise ValueError
+    await send(writer, b"\x01\x00")
+    header = await reader.readexactly(4)
+    if header[:3] != b"\x05\x01\x00":
+        await send(writer, b"\x05\x07\x00\x01" + bytes(6))
+        raise ValueError
+    return header + await socks_address(reader, header[3])
+
+
+async def socks_connect(reader, writer, client, request, rule):
+    await send(writer, b"\x05\x01\x02")
+    if await reader.readexactly(2) != b"\x05\x02":
+        raise ValueError
+    user, password = (rule[field].encode() for field in ("user", "password"))
+    await send(writer, b"\x01" + bytes([len(user)]) + user + bytes([len(password)]) + password)
+    if await reader.readexactly(2) != b"\x01\x00":
+        raise ValueError
+    await send(writer, request)
+    header = await reader.readexactly(4)
+    await send(client, header + await socks_address(reader, header[3]))
+    if header[:3] != b"\x05\x00\x00":
+        raise ValueError
+
+
+async def http_request(reader, writer, rule):
+    request, *lines = (await reader.readuntil(b"\r\n\r\n"))[:-4].split(b"\r\n")
+    if not re.fullmatch(rb"[A-Z]+ [!-~]+ HTTP/1\.[01]", request):
+        raise ValueError
+    headers = {}
+    for line in lines:
+        name, separator, value = line.partition(b":")
+        if not separator or not re.fullmatch(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name):
+            raise ValueError
+        value = value.strip(b" \t")
+        if any(byte < 32 and byte != 9 or byte == 127 for byte in value):
+            raise ValueError
+        headers.setdefault(name.lower(), []).append(value)
+    auth = headers.pop(b"proxy-authorization", [])
+    expected = proxy_auth(rule, "client_")
+    if len(auth) != 1 or not hmac.compare_digest(auth[0][:6].lower() + auth[0][6:], expected[:6].lower() + expected[6:]):
+        await send(writer, b'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="Xzry"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+        raise ValueError
+    length = headers.get(b"content-length", [b"0"])
+    tunnel = request.startswith(b"CONNECT ")
+    if (b"transfer-encoding" in headers or b"expect" in headers or
+            len(length) != 1 or not re.fullmatch(rb"[0-9]{1,18}", length[0]) or
+            (tunnel and int(length[0]))):
+        await send(writer, b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+        raise ValueError
+    excluded = {b"connection", b"proxy-connection", b"keep-alive", b"upgrade", b"te", b"trailer"}
+    for value in headers.get(b"connection", []):
+        excluded.update(token.strip().lower() for token in value.split(b","))
+    outbound = [request, b"Proxy-Authorization: " + proxy_auth(rule)]
+    outbound.extend(name + b": " + value for name, values in headers.items()
+                    if name not in excluded or name == b"content-length" for value in values)
+    if not tunnel:
+        outbound.append(b"Connection: close")
+    return b"\r\n".join(outbound) + b"\r\n\r\n", tunnel, int(length[0])
+
+
+async def serve(rule):
     slots = asyncio.Semaphore(128)
 
     async def copy_stream(reader, writer):
@@ -230,15 +333,35 @@ async def serve(port, host, upstream_port):
             if slots.locked():
                 return
             async with slots:
+                socks = rule["protocol"] == "socks5"
+                authenticate = socks_request if socks else http_request
+                request = await asyncio.wait_for(authenticate(reader, writer, rule), timeout=15)
                 upstream_reader, outbound = await asyncio.wait_for(
-                    asyncio.open_connection(host, upstream_port), timeout=10
-                )
+                    asyncio.open_connection(rule["host"], rule["upstream_port"]), timeout=10)
+                if socks:
+                    await asyncio.wait_for(socks_connect(upstream_reader, outbound, writer, request, rule), timeout=15)
+                else:
+                    header, tunnel, remaining = request
+                    await send(outbound, header)
+                    if tunnel:
+                        response = await asyncio.wait_for(upstream_reader.readuntil(b"\r\n\r\n"), timeout=15)
+                        if not re.match(rb"HTTP/1\.[01] 2[0-9]{2}(?: |\r\n)", response):
+                            await send(writer, b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                            return
+                        await send(writer, b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                    else:
+                        while remaining:
+                            data = await asyncio.wait_for(reader.readexactly(min(65536, remaining)), timeout=30)
+                            await send(outbound, data)
+                            remaining -= len(data)
+                        await asyncio.wait_for(copy_stream(upstream_reader, writer), timeout=120)
+                        return
                 tasks = [
                     asyncio.create_task(copy_stream(reader, outbound)),
                     asyncio.create_task(copy_stream(upstream_reader, writer)),
                 ]
                 await asyncio.gather(*tasks)
-        except (OSError, asyncio.TimeoutError):
+        except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ValueError, KeyError):
             pass
         finally:
             for task in tasks:
@@ -248,7 +371,7 @@ async def serve(port, host, upstream_port):
                 outbound.close()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    listener = await asyncio.start_server(relay, "0.0.0.0", port)
+    listener = await asyncio.start_server(relay, "0.0.0.0", rule["port"])
     async with listener:
         notification = os.environ.get("NOTIFY_SOCKET")
         if not notification:
@@ -269,6 +392,32 @@ async def serve(port, host, upstream_port):
 
 def rules():
     return [json.loads(path.read_text()) for path in sorted(STATE.glob("*.json"))]
+
+
+def save_rule(rule):
+    write_atomic(STATE / f'{rule["port"]}.json', json.dumps(rule, ensure_ascii=False).encode())
+
+
+def migrate_rules():
+    for rule in rules():
+        name = unit_name(rule["port"])
+        unit = UNITS / name
+        if "client_user" in rule and "migration_running" not in rule:
+            continue
+        if "migration_running" not in rule:
+            rule["migration_running"] = system("is-active", name, check=False).returncode == 0
+            add_client_credentials(rule)
+            save_rule(rule)
+        if rule["migration_running"]:
+            system("stop", name)
+        write_atomic(unit, service_text(rule["port"]).encode(), 0o644)
+        system("daemon-reload")
+        if rule["migration_running"]:
+            system("start", name)
+        del rule["migration_running"]
+        save_rule(rule)
+        print(tr(f'端口 {rule["port"]} 已更新，请在菜单 6 获取新账密。',
+                 f'Port {rule["port"]} was updated. Get the new credentials from menu option 6.'))
 
 
 def choose_rule():
@@ -313,7 +462,7 @@ def show_status():
 def verify_proxy(rule):
     protocol = "socks5h" if rule["protocol"] == "socks5" else "http"
     config = f'proxy = "{protocol}://127.0.0.1:{rule["port"]}"\n'
-    config += "proxy-user = " + json.dumps(f'{rule["user"]}:{rule["password"]}', ensure_ascii=False) + "\n"
+    config += "proxy-user = " + json.dumps(f'{rule["client_user"]}:{rule["client_password"]}') + "\n"
     result = subprocess.run(
         ["curl", "-q", "--config", "-", "--noproxy", "", "--max-time", "15", "--fail", "--silent",
          "--output", "/dev/null", PROBE_URL],
@@ -324,7 +473,7 @@ def verify_proxy(rule):
 
 
 def export_rule(rule):
-    credentials = f'{quote(rule["user"], safe="")}:{quote(rule["password"], safe="")}'
+    credentials = f'{quote(rule["client_user"], safe="")}:{quote(rule["client_password"], safe="")}'
     endpoint = authority(rule["public_host"], rule["port"])
     uri = f'{rule["protocol"]}://{credentials}@{endpoint}'
     try:
@@ -334,7 +483,7 @@ def export_rule(rule):
     print(uri)
     print(tr("链接和二维码包含代理账密。仅分享给获授权的使用者。", "The link and QR code contain proxy credentials. Share only with authorized users."))
     if rule["protocol"] == "http":
-        print(tr(f"若客户端将链接识别为订阅，请手动选择 HTTP，并填写 {endpoint} 和原代理账密。", f"If the client treats the link as a subscription, select HTTP manually and enter {endpoint} and the upstream credentials."))
+        print(tr(f"若客户端将链接识别为订阅，请手动选择 HTTP，并填写 {endpoint} 和链接中的入口账密。", f"If the client treats the link as a subscription, select HTTP manually and enter {endpoint} and the relay credentials from the link."))
 
 
 def choose_public_host():
@@ -396,20 +545,18 @@ def create_rule():
         raise ValueError(tr("该端口已有规则，请重新选择。", "This port already has a rule. Choose another port."))
     rule = dict(port=port, host=host, upstream_port=upstream_port, public_host=public_host,
                 protocol=protocol, user=user, password=password)
+    add_client_credentials(rule)
     unit = UNITS / unit_name(port)
     record = STATE / f"{port}.json"
-    write_atomic(unit, service_text(port, host, upstream_port).encode(), 0o644)
+    save_rule(rule)
     try:
+        write_atomic(unit, service_text(port).encode(), 0o644)
         system("daemon-reload")
         system("start", unit.name)
         verify_proxy(rule)
-        write_atomic(record, json.dumps(rule, ensure_ascii=False).encode())
         system("enable", unit.name)
     except (OSError, ValueError, subprocess.CalledProcessError, KeyboardInterrupt):
-        cleanup = system("disable", "--now", unit.name, check=False)
-        if cleanup.returncode:
-            if not record.exists():
-                write_atomic(record, json.dumps(rule, ensure_ascii=False).encode())
+        if unit.exists() and system("disable", "--now", unit.name, check=False).returncode:
             raise ValueError(tr(f"创建失败且清理未完成，请检查或删除端口 {port} 的规则。", f"Creation and cleanup failed. Check or remove the rule for port {port}.")) from None
         record.unlink(missing_ok=True)
         unit.unlink(missing_ok=True)
@@ -456,6 +603,9 @@ def main():
     for dependency in ("systemctl", "curl", "qrencode"):
         if not shutil.which(dependency):
             raise SystemExit(tr(f"缺少依赖：{dependency}。", f"Missing dependency: {dependency}."))
+    version = system("--version", check=False).stdout.split()
+    if len(version) < 2 or not version[1].isdigit() or int(version[1]) < 247:
+        raise SystemExit(tr("需要 systemd 247 或更新版本。", "systemd 247 or later is required."))
     STATE.mkdir(mode=0o700, exist_ok=True)
     with (STATE / ".lock").open("a") as lock:
         try:
@@ -468,6 +618,11 @@ def main():
         if not PROGRAM.exists() or PROGRAM.read_bytes() != current:
             PROGRAM.parent.mkdir(parents=True, exist_ok=True)
             write_atomic(PROGRAM, current, 0o755)
+        try:
+            migrate_rules()
+        except (OSError, subprocess.CalledProcessError):
+            raise SystemExit(tr("旧规则迁移未完成。请检查 systemd 服务状态后重新运行 XZF。",
+                                "Migration is incomplete. Check the systemd service status and run XZF again.")) from None
         if not LAUNCHER.exists():
             LAUNCHER.parent.mkdir(parents=True, exist_ok=True)
             write_atomic(LAUNCHER, LAUNCHER_CONTENT, 0o755)
@@ -497,8 +652,9 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 5 and sys.argv[1] == "--serve":
-        asyncio.run(serve(int(sys.argv[2]), sys.argv[3], int(sys.argv[4])))
+    if sys.argv[1:] == ["--serve"]:
+        credentials = Path(os.environ["CREDENTIALS_DIRECTORY"]) / "rule.json"
+        asyncio.run(serve(json.loads(credentials.read_text())))
     else:
         main()
 XZRY_PYTHON

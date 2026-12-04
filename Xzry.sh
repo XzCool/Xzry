@@ -326,6 +326,41 @@ def export_rule(rule):
         print(tr(f"若客户端将链接识别为订阅，请手动选择 HTTP，并填写 {endpoint} 和原代理账密。", f"If the client treats the link as a subscription, select HTTP manually and enter {endpoint} and the upstream credentials."))
 
 
+def choose_public_host():
+    selection = input(tr("入口地址 [1. 公网 IPv4（默认） / 2. 域名]：", "Relay address [1. Public IPv4 (default) / 2. Domain]: ")).strip()
+    if selection == "2":
+        host = host_name(input(tr("已绑定的域名：", "Domain pointing to this server: ")).strip())
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return host
+        raise ValueError(tr("请选择公网 IPv4 选项，或输入域名。", "Select the IPv4 option or enter a domain name."))
+    if selection not in ("", "1"):
+        raise ValueError(tr("请选择 1 或 2。", "Select 1 or 2."))
+
+    detected = ""
+    try:
+        result = subprocess.run(
+            ["curl", "-q", "-4", "--noproxy", "*", "-fsS", "--max-time", "5", "https://api.ipify.org"],
+            check=True, capture_output=True, text=True,
+        )
+        address = ipaddress.IPv4Address(result.stdout.strip())
+        if address.is_global and not address.is_multicast:
+            detected = str(address)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        pass
+    if detected:
+        prompt = tr(f"检测到出口 IPv4 {detected}，回车使用或输入入口 IPv4：",
+                    f"Detected outbound IPv4 {detected}. Press Enter or enter the inbound IPv4: ")
+    else:
+        prompt = tr("未能自动识别，请输入公网 IPv4：", "Detection failed. Enter the public IPv4: ")
+    value = input(prompt).strip() or detected
+    try:
+        return str(ipaddress.IPv4Address(value))
+    except ValueError:
+        raise ValueError(tr("请输入有效的 IPv4 地址。", "Enter a valid IPv4 address.")) from None
+
+
 def create_rule():
     selection = input(tr("协议 1. SOCKS5  2. HTTP：", "Protocol 1. SOCKS5  2. HTTP: ")).strip()
     protocol = {"1": "socks5", "2": "http"}.get(selection)
@@ -340,9 +375,7 @@ def create_rule():
             raise ValueError(tr("未选择有效的字段顺序。", "No valid field order selected."))
         candidates = [candidates[int(choice) - 1]]
     host, upstream_port, user, password = candidates[0]
-    public_host = host_name(input(tr("云主机公网 IPv4 或域名：", "Server public IPv4 address or hostname: ")).strip())
-    if ":" in public_host:
-        raise ValueError(tr("入口监听 IPv4，请填写公网 IPv4 或指向该地址的域名。", "The relay listens on IPv4. Enter its public IPv4 address or a hostname pointing to it."))
+    public_host = choose_public_host()
     selected = input(tr("入口端口（留空自动分配）：", "Listening port (leave blank to allocate automatically): ")).strip()
     used = {rule["port"] for rule in rules()}
     with socket.socket() as listener:

@@ -1,12 +1,66 @@
 #!/bin/sh
 set -eu
 
-if ! command -v python3 >/dev/null 2>&1; then
-    if [ "${1-}" = --en ]; then
-        printf '%s\n' 'Missing dependency: python3.' >&2
+message() {
+    if [ "$xzry_language" = --en ]; then
+        printf '%s\n' "$2"
     else
-        printf '%s\n' '缺少依赖：python3。' >&2
+        printf '%s\n' "$1"
     fi
+}
+
+ensure_dependencies() {
+    set --
+    if [ ! -x /usr/bin/python3 ]; then
+        set -- "$@" python3
+    fi
+    for dependency in curl qrencode; do
+        if ! command -v "$dependency" >/dev/null 2>&1; then
+            set -- "$@" "$dependency"
+        fi
+    done
+    if [ "$#" -eq 0 ]; then
+        return
+    fi
+
+    message "正在安装缺少的依赖：$*" "Installing missing dependencies: $*"
+    if command -v apt-get >/dev/null 2>&1; then
+        if apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"; then
+            return
+        fi
+    elif command -v dnf >/dev/null 2>&1; then
+        if dnf install -y "$@"; then
+            return
+        fi
+    elif command -v yum >/dev/null 2>&1; then
+        if yum install -y "$@"; then
+            return
+        fi
+    else
+        message '未找到 apt-get、dnf 或 yum。' 'apt-get, dnf, and yum are unavailable.' >&2
+        return 1
+    fi
+
+    message "安装失败，请检查上方软件源报错。所需软件包：$*" "Installation failed. Check the package manager output. Required packages: $*" >&2
+    return 1
+}
+
+xzry_language=${1-}
+case "$#:$xzry_language" in
+    0:|1:--en) ;;
+    *) printf '%s\n' 'Usage: bash Xzry.sh [--en]' >&2; exit 1 ;;
+esac
+if [ "$(uname -s)" != Linux ] || [ "$(id -u)" != 0 ]; then
+    message '请在使用 systemd 的 Linux 云主机上以 root 运行。' 'Run as root on a Linux server using systemd.' >&2
+    exit 1
+fi
+if [ "$(cat /proc/1/comm)" != systemd ] || ! command -v systemctl >/dev/null 2>&1; then
+    message '需要以 systemd 作为 PID 1，并提供 systemctl。' 'systemd must be PID 1 and systemctl must be available.' >&2
+    exit 1
+fi
+ensure_dependencies
+if ! /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))'; then
+    message '需要 Python 3.8 或更新版本。' 'Python 3.8 or later is required.' >&2
     exit 1
 fi
 
@@ -401,4 +455,4 @@ if __name__ == "__main__":
     else:
         main()
 XZRY_PYTHON
-python3 "$xzry_tmp/xzry.py" "$@"
+/usr/bin/python3 "$xzry_tmp/xzry.py" "$@"

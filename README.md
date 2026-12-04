@@ -6,7 +6,7 @@ Xzry 是 Linux 上的 HTTP / SOCKS5 TCP 转发管理器。每个转发端口对�
 
 ## 安装
 
-需要以 systemd 为 PID 1 的 Linux、root 权限，以及 `/usr/bin/python3`（3.8 或更新）、`curl` 和 `qrencode`。
+需要以 systemd 为 PID 1 的 Linux 和 root 权限。脚本会通过 `apt-get`、`dnf` 或 `yum` 从系统已启用的软件源安装缺少的 Python 3、`curl` 和 `qrencode`。Python 需为 3.8 或更新版本。
 
 ```sh
 wget -O Xzry.sh https://github.com/XzCool/Xzry/releases/latest/download/Xzry.sh
@@ -31,7 +31,7 @@ systemd 会在进程异常退出或看门狗连续 30 秒未收到心跳时重�
 
 Xzry manages HTTP and SOCKS5 TCP relays on Linux. Each listening port forwards to one upstream proxy. Clients use the relay server's public address and listening port with the upstream protocol and credentials.
 
-Use Linux with systemd as PID 1, root access, `/usr/bin/python3` (3.8 or later), `curl`, and `qrencode`. Run the download and install commands above. Use `sudo XZF --en` to open the English menu or select option 7 to switch languages.
+Use Linux with systemd as PID 1 and root access. The installer uses `apt-get`, `dnf`, or `yum` to install missing Python 3, `curl`, and `qrencode` packages from the system's enabled repositories. Python 3.8 or later is required. Run the download and install commands above. Use `sudo XZF --en` to open the English menu or select option 7 to switch languages.
 
 Select **Create a relay**, choose HTTP or SOCKS5, and paste `host:port:user:password`, `user:password:host:port`, or a proxy URI. Enter the server's public IPv4 address or a hostname that points to it. Leave the listening port blank to allocate one automatically. After a successful connection check, Xzry prints a node link and a QR code containing the upstream credentials. Allow client traffic to the listening port in your cloud firewall or security group.
 

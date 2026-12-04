@@ -272,15 +272,26 @@ def rules():
 
 
 def choose_rule():
-    entries = {rule["port"]: rule for rule in rules()}
-    for port, rule in entries.items():
-        print(f'{port}  {rule["protocol"].upper()}  {authority(rule["host"], rule["upstream_port"])}')
+    entries = sorted(rules(), key=lambda rule: rule["port"])
     if not entries:
         raise ValueError(tr("没有已保存的规则。", "No saved rules."))
-    port = port_number(input(tr("输入规则端口：", "Enter the relay port: ")).strip())
-    if port not in entries:
-        raise ValueError(tr("未找到该规则。", "Rule not found."))
-    return entries[port]
+    numbered = {str(index): rule for index, rule in enumerate(entries, 1)}
+    for index, rule in numbered.items():
+        endpoint = authority(rule["public_host"], rule["port"])
+        print(f'{index}. {rule["protocol"].upper()}  {endpoint}')
+    while True:
+        selection = input(tr("输入规则编号（回车返回）：", "Enter the rule number (Enter to go back): ")).strip()
+        if not selection:
+            return None
+        if selection in numbered:
+            return numbered[selection]
+        print(tr("请输入列表中的规则编号。", "Enter a rule number from the list."))
+
+
+def show_export():
+    rule = choose_rule()
+    if rule is not None:
+        export_rule(rule)
 
 
 def show_status():
@@ -409,7 +420,10 @@ def create_rule():
 
 
 def delete_rule():
-    port = choose_rule()["port"]
+    rule = choose_rule()
+    if rule is None:
+        return
+    port = rule["port"]
     if input(tr(f"删除端口 {port} 的规则？输入 yes 确认：", f"Delete the rule on port {port}? Type yes to confirm: ")).strip() != "yes":
         return
     name = unit_name(port)
@@ -460,7 +474,7 @@ def main():
             print(tr("安装完成。以后在 root 终端输入 XZF 即可打开菜单。", "Installed. Run XZF in a root terminal to open the menu."))
         actions = {"1": show_status, "2": create_rule, "3": delete_rule,
                    "4": lambda: change_all(False), "5": lambda: change_all(True),
-                   "6": lambda: export_rule(choose_rule())}
+                   "6": show_export}
         while True:
             try:
                 option = input((MENU_EN if ENGLISH else MENU_ZH) + tr("请选择：", "Select an option: ")).strip()

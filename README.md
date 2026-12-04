@@ -1,0 +1,38 @@
+# Xzry
+
+[English](#english)
+
+Xzry 是 Linux 上的 HTTP / SOCKS5 TCP 转发管理器。每个转发端口对应一个上游代理，客户端连接云主机的公网地址和转发端口，协议及账密沿用上游代理。
+
+## 安装
+
+需要以 systemd 为 PID 1 的 Linux、root 权限，以及 `/usr/bin/python3`（3.8 或更新）、`curl` 和 `qrencode`。
+
+```sh
+wget -O Xzry.sh https://github.com/XzCool/Xzry/releases/latest/download/Xzry.sh
+sudo bash Xzry.sh
+```
+
+以后运行 `sudo XZF` 打开菜单。默认中文，选第 7 项可切换到英文，也可以直接运行 `sudo XZF --en`。
+
+## 使用
+
+1. 选择「创建新的转发」，选 HTTP 或 SOCKS5，粘贴上游代理信息。支持 `主机:端口:账号:密码`、`账号:密码:主机:端口` 和带协议的代理 URI。账密含分隔符时，用 URI 并对特殊字符做百分号编码。
+2. 输入云主机的公网 IPv4 或指向该地址的域名。指定入口端口，或留空让脚本分配。
+3. 脚本启动转发，并经由该代理请求 `https://example.com/`。检查通过后显示节点链接和终端二维码，两者都含上游账密。云防火墙或安全组需要允许客户端访问该入口端口。
+
+菜单还可以查看状态、删除单条规则、停止或恢复全部转发，以及重新显示链接和二维码。停止全部转发时会保留规则，并关闭这些规则的开机启动。恢复后会重新开启开机启动。
+
+Xzry 转发 TCP，保留上游协议。HTTP 代理可通过 CONNECT 访问 HTTPS 站点。客户端若将 HTTP 链接识别为订阅，可手动选择 HTTP 并填写入口地址、端口及上游账密。
+
+systemd 会在进程异常退出或看门狗连续 30 秒未收到心跳时重启进程。上游网络中断时，连接仍会受影响。
+
+## English
+
+Xzry manages HTTP and SOCKS5 TCP relays on Linux. Each listening port forwards to one upstream proxy. Clients use the relay server's public address and listening port with the upstream protocol and credentials.
+
+Use Linux with systemd as PID 1, root access, `/usr/bin/python3` (3.8 or later), `curl`, and `qrencode`. Run the download and install commands above. Use `sudo XZF --en` to open the English menu or select option 7 to switch languages.
+
+Select **Create a relay**, choose HTTP or SOCKS5, and paste `host:port:user:password`, `user:password:host:port`, or a proxy URI. Enter the server's public IPv4 address or a hostname that points to it. Leave the listening port blank to allocate one automatically. After a successful connection check, Xzry prints a node link and a QR code containing the upstream credentials. Allow client traffic to the listening port in your cloud firewall or security group.
+
+The menu shows service status, deletes individual rules, stops or resumes all relays, and redisplays links and QR codes. Stopping preserves the rules and disables their startup at boot. The systemd watchdog restarts crashed or unresponsive relay processes.

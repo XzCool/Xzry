@@ -8,8 +8,10 @@ Xzry 是 Linux 上的 HTTP / SOCKS5 TCP 转发管理器。每个转发端口对�
 
 需要以 systemd 247 或更新版本作为 PID 1 的 Linux 和 root 权限。脚本会通过 `apt-get`、`dnf` 或 `yum` 从系统已启用的软件源安装缺少的 Python 3、`curl` 和 `qrencode`。Python 需为 3.8 或更新版本。
 
+在 root 终端运行以下命令。
+
 ```sh
-wget -O Xzry.sh https://github.com/XzCool/Xzry/releases/latest/download/Xzry.sh && { if [ "$(id -u)" -eq 0 ]; then bash Xzry.sh; else sudo bash Xzry.sh; fi; }
+wget -O Xzry.sh https://github.com/XzCool/Xzry/releases/latest/download/Xzry.sh && bash Xzry.sh
 ```
 
 以后运行 `sudo XZF` 打开菜单。默认中文，选第 7 项可切换到英文，也可以直接运行 `sudo XZF --en`。
@@ -32,7 +34,7 @@ systemd 会在进程异常退出或看门狗连续 30 秒未收到心跳时重�
 
 Xzry manages HTTP and SOCKS5 TCP relays on Linux. Each listening port forwards to one upstream proxy. Clients use the relay server's public address and listening port with the configured protocol and newly generated relay credentials.
 
-Use Linux with systemd 247 or later as PID 1 and root access. The installer uses `apt-get`, `dnf`, or `yum` to install missing Python 3, `curl`, and `qrencode` packages from the system's enabled repositories. Python 3.8 or later is required. Run the download and install commands above. Use `sudo XZF --en` to open the English menu or select option 7 to switch languages.
+Use Linux with systemd 247 or later as PID 1 and root access. The installer uses `apt-get`, `dnf`, or `yum` to install missing Python 3, `curl`, and `qrencode` packages from the system's enabled repositories. Python 3.8 or later is required. Run the installation command above in a root shell. Use `sudo XZF --en` to open the English menu or select option 7 to switch languages.
 
 Select **Create a relay**, choose HTTP or SOCKS5, and paste `host:port:user:password`, `user:password:host:port`, or a proxy URI. The default is public IPv4. Press Enter to use the outbound IPv4 detected via ipify, or enter the actual inbound IPv4. Select Domain to use a hostname pointing to the server's public IPv4. Leave the listening port blank to allocate one automatically. After a successful connection check, Xzry prints a node link and a QR code containing only the relay credentials. Allow client traffic to the listening port in your cloud firewall or security group.
 

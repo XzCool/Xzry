@@ -1,43 +1,183 @@
+<div align="center">
+
 # Xzry
 
-[English](#english)
+**Linux 上的 HTTP / SOCKS5 TCP 转发管理器**
 
-Xzry 是 Linux 上的 HTTP / SOCKS5 TCP 转发管理器。每个转发端口对应一个上游代理，客户端连接云主机的公网地址和转发端口，入口沿用所选代理协议，每条规则使用独立生成的客户端用户名和密码。
+一条命令安装，菜单式管理，自动生成节点链接和二维码
 
-## 安装
+[![Release](https://img.shields.io/github/v/release/XzCool/Xzry?style=flat-square&color=2ea44f)](https://github.com/XzCool/Xzry/releases/latest)
+![Platform](https://img.shields.io/badge/platform-Linux-FCC624?style=flat-square&logo=linux&logoColor=black)
+![systemd](https://img.shields.io/badge/systemd-%E2%89%A5%20247-30D475?style=flat-square)
+![Python](https://img.shields.io/badge/python-%E2%89%A5%203.8-3776AB?style=flat-square&logo=python&logoColor=white)
+![Shell](https://img.shields.io/badge/shell-POSIX%20sh-4EAA25?style=flat-square&logo=gnubash&logoColor=white)
 
-需要以 systemd 247 或更新版本作为 PID 1 的 Linux 和 root 权限。脚本会通过 `apt-get`、`dnf` 或 `yum` 从系统已启用的软件源安装缺少的 Python 3、`curl` 和 `qrencode`。Python 需为 3.8 或更新版本。
+**简体中文** · [English](#english)
 
-在 root 终端运行以下命令。
+</div>
+
+---
+
+## ✨ 特性
+
+- 🔀 **一端口一上游**：每个转发端口对应一个上游 HTTP 或 SOCKS5 代理，入口沿用所选协议
+- 🔑 **独立入口账密**：每条规则自动生成独立的客户端用户名和密码，不暴露上游账密
+- 📱 **链接 + 二维码**：创建后直接输出节点链接和终端二维码，可随时重新查看
+- ✅ **创建即自检**：经由新转发请求 `https://example.com/`，通过后才启用
+- 🛡️ **systemd 守护**：进程异常退出或看门狗 30 秒无心跳时自动重启，支持开机自启
+- 🌐 **中英双语菜单**：默认中文，一键切换英文
+
+## 📋 环境要求
+
+| 项目 | 要求 |
+| --- | --- |
+| 系统 | Linux，systemd 247+ 作为 PID 1 |
+| 权限 | root |
+| Python | 3.8+ |
+| 依赖 | `python3`、`curl`、`qrencode`（缺少时脚本通过 `apt-get` / `dnf` / `yum` 自动安装） |
+
+## 🚀 安装
+
+在 root 终端运行：
 
 ```sh
 wget -O Xzry.sh https://github.com/XzCool/Xzry/releases/latest/download/Xzry.sh && bash Xzry.sh
 ```
 
-以后运行 `sudo XZF` 打开菜单。默认中文，选第 7 项可切换到英文，也可以直接运行 `sudo XZF --en`。
+安装后随时运行：
 
-## 使用
+```sh
+sudo XZF        # 中文菜单
+sudo XZF --en   # 英文菜单
+```
 
-1. 选择「创建新的转发」，选 HTTP 或 SOCKS5，粘贴上游代理信息。支持 `主机:端口:账号:密码`、`账号:密码:主机:端口` 和带协议的代理 URI。账密含分隔符时，用 URI 并对特殊字符做百分号编码。
-2. 入口地址默认使用公网 IPv4。脚本通过 ipify 检测出口 IPv4，回车采用，也可以手动输入实际入口 IPv4。若已绑定域名，选「域名」并填写指向本机公网 IPv4 的域名。指定入口端口，或留空让脚本分配。
-3. 脚本启动转发，并经由该代理请求 `https://example.com/`。检查通过后显示节点链接和终端二维码，两者都只含新生成的入口账密。云防火墙或安全组需要允许客户端访问该入口端口。
+## 📖 使用
 
-菜单还可以查看状态、删除单条规则、停止或恢复全部转发，以及按规则编号重新显示链接和二维码。回车可返回菜单。停止全部转发时会保留规则，并关闭这些规则的开机启动。恢复后会重新开启开机启动。
+### 创建转发
 
-SOCKS5 支持 TCP CONNECT。HTTP 支持 CONNECT 和带 Content-Length 的普通请求，每条非 CONNECT 连接仅处理一个请求。HTTP 和 SOCKS5 入口本身不加密。客户端若将 HTTP 链接识别为订阅，可手动选择 HTTP 并填写入口地址、端口及入口账密。
+1. **选择协议**：在菜单中选「创建新的转发」，选 HTTP 或 SOCKS5。
+2. **粘贴上游代理**：支持以下格式（输入隐藏）：
+   ```text
+   主机:端口:账号:密码
+   账号:密码:主机:端口
+   socks5://账号:密码@主机:端口
+   http://账号:密码@主机:端口
+   ```
+   账密含分隔符时，请使用 URI 并对特殊字符做百分号编码。
+3. **设置入口地址**：默认使用公网 IPv4（通过 ipify 检测，回车采用或手动输入）；已绑定域名可选「域名」。
+4. **设置入口端口**：手动指定，或留空自动分配。
+5. **获取节点**：连通性检查通过后，显示节点链接和二维码（只含新生成的入口账密）。
 
-systemd 会在进程异常退出或看门狗连续 30 秒未收到心跳时重启进程。上游网络中断时，连接仍会受影响。
+> [!IMPORTANT]
+> 记得在云防火墙或安全组中放行该入口端口。
 
-从旧版升级时，脚本为已有规则生成新入口账密，并重启正在运行的转发。升级后，在菜单第 6 项重新获取链接或二维码并导入客户端。如果曾分享过旧链接，请在上游平台更换原代理账密。
+### 菜单一览
+
+| 编号 | 功能 |
+| :---: | --- |
+| 1 | 查看服务器状态 |
+| 2 | 创建新的转发 |
+| 3 | 删除指定转发 |
+| 4 | 停止所有转发（保留规则，关闭开机启动） |
+| 5 | 恢复所有转发（重新开启开机启动） |
+| 6 | 查看节点链接和二维码 |
+| 7 | 切换到英文 |
+| 0 | 退出 |
+
+在子菜单中直接回车即可返回。
+
+## 🔧 协议说明
+
+- **SOCKS5**：支持 TCP CONNECT。
+- **HTTP**：支持 CONNECT 和带 `Content-Length` 的普通请求，每条非 CONNECT 连接仅处理一个请求。
+- 客户端若把 HTTP 链接识别为订阅，可手动选 HTTP，填写入口地址、端口及入口账密。
+
+> [!WARNING]
+> HTTP 和 SOCKS5 入口本身不加密。上游网络中断时，连接仍会受影响。
+
+## ⬆️ 从旧版升级
+
+升级时脚本会为已有规则生成新的入口账密，并重启正在运行的转发。
+
+1. 在菜单第 **6** 项重新获取链接或二维码，导入客户端。
+2. 如果曾分享过旧链接，请在上游平台更换原代理账密。
+
+---
+
+<a id="english"></a>
+
+<div align="center">
 
 ## English
 
-Xzry manages HTTP and SOCKS5 TCP relays on Linux. Each listening port forwards to one upstream proxy. Clients use the relay server's public address and listening port with the configured protocol and newly generated relay credentials.
+</div>
 
-Use Linux with systemd 247 or later as PID 1 and root access. The installer uses `apt-get`, `dnf`, or `yum` to install missing Python 3, `curl`, and `qrencode` packages from the system's enabled repositories. Python 3.8 or later is required. Run the installation command above in a root shell. Use `sudo XZF --en` to open the English menu or select option 7 to switch languages.
+Xzry manages HTTP and SOCKS5 TCP relays on Linux. Each listening port forwards to one upstream proxy. Clients connect to the relay server's public address and port using the same protocol and newly generated relay credentials.
 
-Select **Create a relay**, choose HTTP or SOCKS5, and paste `host:port:user:password`, `user:password:host:port`, or a proxy URI. The default is public IPv4. Press Enter to use the outbound IPv4 detected via ipify, or enter the actual inbound IPv4. Select Domain to use a hostname pointing to the server's public IPv4. Leave the listening port blank to allocate one automatically. After a successful connection check, Xzry prints a node link and a QR code containing only the relay credentials. Allow client traffic to the listening port in your cloud firewall or security group.
+### ✨ Features
 
-The menu shows service status, deletes individual rules, stops or resumes all relays, and redisplays links and QR codes by rule number. Press Enter to go back. Stopping preserves the rules and disables their startup at boot. The systemd watchdog restarts crashed or unresponsive relay processes.
+- 🔀 **One port, one upstream**: each listening port relays to a single upstream HTTP or SOCKS5 proxy
+- 🔑 **Separate relay credentials**: every rule gets its own generated username and password
+- 📱 **Link + QR code**: prints a node link and a terminal QR code, viewable again at any time
+- ✅ **Built-in check**: requests `https://example.com/` through the new relay before enabling it
+- 🛡️ **systemd supervision**: restarts on crash or after 30 s without a watchdog heartbeat; starts at boot
+- 🌐 **Chinese and English menus**
 
-Upgrades generate distinct credentials for existing rules and restart running relays. Use menu option 6 to export new links. Rotate upstream credentials if you previously shared legacy links. Plain HTTP requests use one request per connection and require Content-Length for request bodies. HTTP CONNECT and SOCKS5 TCP CONNECT are supported. Client-to-relay authentication is unencrypted.
+### 📋 Requirements
+
+| Item | Requirement |
+| --- | --- |
+| OS | Linux with systemd 247+ as PID 1 |
+| Access | root |
+| Python | 3.8+ |
+| Packages | `python3`, `curl`, `qrencode` (installed automatically via `apt-get` / `dnf` / `yum` if missing) |
+
+### 🚀 Install
+
+Run in a root shell:
+
+```sh
+wget -O Xzry.sh https://github.com/XzCool/Xzry/releases/latest/download/Xzry.sh && bash Xzry.sh
+```
+
+Then open the menu with:
+
+```sh
+sudo XZF --en
+```
+
+Or select option 7 in the Chinese menu to switch languages.
+
+### 📖 Usage
+
+1. Select **Create a relay** and choose HTTP or SOCKS5.
+2. Paste the upstream proxy as `host:port:user:password`, `user:password:host:port`, or a proxy URI. Use a URI with percent-encoding if credentials contain separators.
+3. Choose the relay address: public IPv4 (detected via ipify; press Enter to accept or type the inbound IPv4) or a domain pointing to the server.
+4. Enter a listening port, or leave it blank to allocate one automatically.
+5. After the connection check passes, Xzry prints a node link and QR code that contain only the relay credentials.
+
+> [!IMPORTANT]
+> Allow client traffic to the listening port in your cloud firewall or security group.
+
+| Option | Action |
+| :---: | --- |
+| 1 | View server status |
+| 2 | Create a relay |
+| 3 | Delete a relay |
+| 4 | Stop all relays (rules kept, startup at boot disabled) |
+| 5 | Resume all relays |
+| 6 | Show node link and QR code |
+| 7 | Switch to Chinese |
+| 0 | Exit |
+
+### 🔧 Protocol notes
+
+- **SOCKS5**: TCP CONNECT.
+- **HTTP**: CONNECT, plus plain requests with `Content-Length`; one request per non-CONNECT connection.
+
+> [!WARNING]
+> Client-to-relay traffic and authentication are unencrypted.
+
+### ⬆️ Upgrading
+
+Upgrades generate new relay credentials for existing rules and restart running relays. Use menu option **6** to export the new links. Rotate upstream credentials if you previously shared legacy links.
